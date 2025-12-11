@@ -17,21 +17,65 @@ dotenv.config();
 const app = express();
 const server = http.createServer(app);
 
+/*
+  Allowed origins:
+  - Use CLIENT_URL from env if provided (useful for local testing)
+  - Always allow your Vercel frontend URL
+  - Allow localhost for local development
+*/
+const allowedOrigins = [
+  process.env.CLIENT_URL || "http://localhost:5173",
+  "https://realtime-chat-webrtc-advanced.vercel.app",
+  "http://localhost:3000"
+];
+
+// SOCKET.IO CORS
 const io = new Server(server, {
   cors: {
-    origin: process.env.CLIENT_URL,
-    methods: ["GET", "POST"],
+    origin: (origin, callback) => {
+      // allow requests with no origin like mobile apps or curl
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.indexOf(origin) !== -1) {
+        return callback(null, true);
+      } else {
+        return callback(new Error("CORS: Origin not allowed"), false);
+      }
+    },
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     credentials: true
   }
 });
 
-app.use(cors({ origin: process.env.CLIENT_URL, credentials: true }));
+// EXPRESS CORS
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // allow requests with no origin (like curl, server-to-server)
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.indexOf(origin) !== -1) {
+        callback(null, true);
+      } else {
+        callback(new Error("CORS: Origin not allowed"));
+      }
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"]
+  })
+);
+
 app.use(express.json({ limit: "5mb" }));
 
-mongoose
-  .connect(process.env.MONGO_URI)
-  .then(() => console.log("MongoDB connected"))
-  .catch((err) => console.error("Mongo error", err));
+// Accept either MONGO_URI (used in code) or MONGO_URL (common var name)
+const mongoUri = process.env.MONGO_URI || process.env.MONGO_URL;
+if (!mongoUri) {
+  console.error("MONGO_URI or MONGO_URL is not set in environment variables");
+} else {
+  mongoose
+    .connect(mongoUri)
+    .then(() => console.log("MongoDB connected"))
+    .catch((err) => console.error("Mongo error", err));
+}
 
 app.get("/", (req, res) => {
   res.send("Realtime Chat WebRTC Advanced API");
@@ -58,6 +102,7 @@ app.post("/api/auth/register", async (req, res) => {
 
     res.json({ token, username });
   } catch (e) {
+    console.error("register error", e);
     res.status(500).json({ message: "Server error" });
   }
 });
@@ -81,6 +126,7 @@ app.post("/api/auth/login", async (req, res) => {
 
     res.json({ token, username });
   } catch (e) {
+    console.error("login error", e);
     res.status(500).json({ message: "Server error" });
   }
 });
